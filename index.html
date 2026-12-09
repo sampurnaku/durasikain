@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Durasi Kain LJK</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b0d1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Durasi Kain">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#0b0d1f;--c1:#12d8fa;--c2:#1f7bff}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:#f4f6ff;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(1100px 760px at 15% -10%,#1b1f4d 0,transparent 60%),radial-gradient(900px 700px at 100% 110%,#0f3a50 0,transparent 55%),var(--bg)}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 40px}
+a.back{color:#aab4ff;text-decoration:none;font-size:14px}
+h1{font-size:clamp(28px,6vw,42px);margin:10px 0 4px;font-weight:800;background:linear-gradient(90deg,#fff,#9fe7ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#b6bddf;margin-bottom:22px}
+.panel{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);border-radius:22px;padding:20px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);margin-bottom:16px}
+.drop{display:block;text-align:center;border:2px dashed rgba(255,255,255,.3);border-radius:18px;padding:34px 16px;cursor:pointer;transition:.2s}
+.drop:hover,.drop.on{border-color:var(--c1);background:rgba(18,216,250,.08)}
+.drop b{display:block;font-size:18px}.drop span{color:#b6bddf;font-size:14px}
+.drop input{display:none}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:end}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#b6bddf}
+input[type=date]{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:12px;padding:10px 12px;font:inherit}
+.btn{background:linear-gradient(135deg,var(--c1),var(--c2));color:#fff;border:0;border-radius:14px;padding:12px 20px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 10px 22px -10px var(--c1)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}
+.stat{background:rgba(255,255,255,.06);border-radius:16px;padding:14px}
+.stat span{font-size:12px;color:#b6bddf;display:block}.stat b{font-size:24px}
+.tw{overflow:auto;max-height:420px;border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid rgba(255,255,255,.1)}
+th{position:sticky;top:0;background:#1a1f45;font-size:12px;color:#b6bddf}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+tr.t td{font-weight:700;background:rgba(18,216,250,.1)}
+.msg{color:#ffb4b4;margin-top:10px}.ok{color:#8affc8}
+.hide{display:none}
+footer{text-align:center;color:#8a93c4;font-size:12px;padding:6px 18px 30px}
+footer a{color:#aab4ff}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="wrap">
+  <a class="back" href="../">← Menu Utama</a>
+  <h1>Durasi Kain LJK</h1>
+  <p class="sub">Masukkan Stock Detail, hasilnya jadi DATA DURASI KAIN. Acuan umur: kolom <b>Trans. Date</b>. Data diolah di perangkat Anda, tidak dikirim ke mana pun.</p>
+
+  <div class="panel">
+    <label class="drop" id="drop"><input type="file" id="file" accept=".xlsx,.xls">
+      <b id="dn">Pilih / seret file Stock Detail (.xlsx)</b><span id="ds">Contoh: Stock_Detail_06-12-2026.xlsx</span></label>
+    <div class="row" style="margin-top:16px">
+      <label class="f">Tanggal laporan<input type="date" id="tgl"></label>
+      <button class="btn" id="go" disabled>Download DATA DURASI KAIN</button>
+    </div>
+    <div class="msg hide" id="msg"></div>
+  </div>
+
+  <div id="hasil" class="hide">
+    <div class="stats">
+      <div class="stat"><span>1 SD 2 TAHUN (yard)</span><b id="s1"></b></div>
+      <div class="stat"><span>LEBIH DARI 2 TAHUN (yard)</span><b id="s2"></b></div>
+      <div class="stat"><span>TOTAL (yard)</span><b id="s3"></b></div>
+    </div>
+    <div class="panel"><div class="tw"><table id="tb"></table></div></div>
+  </div>
+</div>
+<footer>Durasi Kain: <span id="ver"></span> &middot; <a href="#" id="upd">Perbarui</a></footer>
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/exceljs.min.js"></script>
+<script>
+const VERSI_APP='9 Des 2026';
+const H_NEW='1 SD 2 TAHUN (YARD)',H_OLD='LEBIH DARI 2 TAHUN (YARD)';
+const BULAN=['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'];
+// Susunan sheet mengikuti file DATA DURASI KAIN LJK: [sheet, judul, [[jenis proses di Stock Detail, judul blok]...]]
+const LAYOUT=[
+ ['SUITING','DATA DURASI KAIN SUITING',[['P/D SUITING FRESH','P/D SUITING FRESH'],['P/D SUITING STOCK','P/D SUITING STOCK'],['BS SUITING','BS  SUITING']]],
+ ['ZB SUITING','DATA DURASI KAIN SUITING',[['ZB SUITING FRESH','ZB SUITING FRESH'],['ZB SUITING STOCK','ZB SUITING STOCK'],['BS ZB SUITING','BS ZB SUITING']]],
+ ['ZB STOCK','DATA DURASI KAIN STOCK ZB',[['ZB STOCK 58','ZB STOCK 58"']]],
+ ['BS ZB','DATA DURASI KAIN BS ZB',[['BS ZB 58','BS ZB 58"']]],
+ ['PD','DATA DURASI KAIN LADIES',[['P/D LADIES 58 FRESH','P/D LADIES 58" FRESH'],['P/D LADIES 58 STOCK','P/D LADIES STOCK 58"'],['BS LADIES 58','BS LADIES 58"']]],
+ ['ZIBDA','DATA DURASI KAIN ZIBDA',[['ZIBDA FRESH','ZIBDA FRESH 58"'],['ZIBDA STOCK','ZIBDA STOCK 58"'],['BS ZIBDA','BS ZIBDA 58"']]]
+];
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const fmt=n=>Math.round(n).toLocaleString('id-ID');
+const ymd=(y,m,d)=>y*10000+m*100+d;               // angka pembanding tanggal
+let ROWS=null,NAMA='',AGG=null;
+
+function tglDariNama(n){const m=/(\d{2})-(\d{2})-(\d{4})/.exec(n||'');if(!m)return null;
+  const d=new Date(+m[3],+m[2]-1,+m[1]);return d.getMonth()===+m[2]-1?d:null}
+function parseTgl(v){            // -> angka yyyymmdd atau null
+  if(v instanceof Date)return ymd(v.getFullYear(),v.getMonth()+1,v.getDate());
+  if(typeof v==='number'){const p=XLSX.SSF.parse_date_code(v);return p?ymd(p.y,p.m,p.d):null}
+  const m=/^\s*(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/.exec(String(v??''));
+  return m?ymd(+m[3],+m[2],+m[1]):null}
+function batas2Tahun(d){          // tanggal laporan dikurangi 2 tahun (29 Feb -> 28 Feb)
+  const y=d.getFullYear()-2,m=d.getMonth()+1;let dd=d.getDate();
+  const maks=new Date(y,m,0).getDate();if(dd>maks)dd=maks;return ymd(y,m,dd)}
+
+function hitung(rows,tgl){
+  const b=batas2Tahun(tgl),per=new Map();
+  for(const r of rows){
+    const t=parseTgl(r['Trans. Date']);if(t==null)throw new Error('Trans. Date tidak terbaca: '+r['Trans. Date']);
+    const jp=String(r['Jenis Proses']).trim();
+    const mat=String(r['Material']).trim().replace(/\.0$/,'');
+    const q=Number(r['Qty'])||0;
+    if(!per.has(jp))per.set(jp,new Map());
+    const mm=per.get(jp);if(!mm.has(mat))mm.set(mat,[0,0]);
+    mm.get(mat)[t<b?1:0]+=q;
+  }
+  return per;
+}
+const urut=m=>[...m.entries()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);   // urutan teks, sama seperti file contoh
+
+function bacaFile(buf){
+  const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  const ws=wb.Sheets[wb.SheetNames[0]];
+  const rows=XLSX.utils.sheet_to_json(ws,{raw:true,defval:null});
+  if(!rows.length)throw new Error('File kosong.');
+  const kol=Object.keys(rows[0]).map(k=>k.trim());
+  const kurang=['Jenis Proses','Trans. Date','Material','Qty'].filter(k=>!kol.includes(k));
+  if(kurang.length)throw new Error('Kolom wajib tidak ditemukan: '+kurang.join(', '));
+  return rows.filter(r=>r['Jenis Proses']!=null&&r['Trans. Date']!=null&&r['Material']!=null);
+}
+
+function tampil(per){
+  let a=0,b=0,h='<tr><th>JENIS PROSES</th><th>CORAK</th><th>'+H_NEW+'</th><th>'+H_OLD+'</th></tr>';
+  for(const [jp,mm] of [...per.entries()].sort()){
+    let sa=0,sb=0;
+    for(const [c,v] of urut(mm)){sa+=v[0];sb+=v[1];h+=`<tr><td>${jp}</td><td>${c}</td><td>${v[0]?fmt(v[0]):''}</td><td>${v[1]?fmt(v[1]):''}</td></tr>`}
+    h+=`<tr class="t"><td>${jp}</td><td>TOTAL</td><td>${fmt(sa)}</td><td>${fmt(sb)}</td></tr>`;a+=sa;b+=sb;
+  }
+  $('#tb').innerHTML=h;$('#s1').textContent=fmt(a);$('#s2').textContent=fmt(b);$('#s3').textContent=fmt(a+b);
+  $('#hasil').classList.remove('hide');
+}
+
+function proses(){
+  if(!ROWS)return;const msg=$('#msg');msg.classList.add('hide');
+  try{
+    const [y,m,d]=$('#tgl').value.split('-').map(Number);
+    AGG=hitung(ROWS,new Date(y,m-1,d));tampil(AGG);$('#go').disabled=false;
+  }catch(e){AGG=null;$('#go').disabled=true;msg.textContent='Gagal memproses: '+e.message;msg.classList.remove('hide')}
+}
+
+async function muatFile(f){
+  if(!f)return;$('#dn').textContent=f.name;$('#ds').textContent='Membaca…';
+  const msg=$('#msg');msg.classList.add('hide');$('#go').disabled=true;$('#hasil').classList.add('hide');
+  try{
+    ROWS=bacaFile(await f.arrayBuffer());NAMA=f.name;
+    const t=tglDariNama(f.name)||new Date();
+    $('#tgl').value=`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`;
+    $('#ds').textContent=fmt(ROWS.length)+' baris terbaca';proses();
+  }catch(e){ROWS=null;$('#ds').textContent='';msg.textContent='Gagal membaca: '+e.message;msg.classList.remove('hide')}
+}
+
+// ---------- tulis Excel ----------
+const TIPIS={style:'thin',color:{argb:'FF000000'}},GARIS={top:TIPIS,left:TIPIS,bottom:TIPIS,right:TIPIS};
+const FILL=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
+function sel(ws,ref,val,o={}){const c=ws.getCell(ref);if(val!==undefined&&val!==null)c.value=val;
+  c.font={name:'Calibri',size:11,bold:!!o.bold};c.border=GARIS;if(o.fill)c.fill=FILL(o.fill);
+  if(o.num)c.numFmt='#,##0';if(o.ctr)c.alignment={horizontal:'center',vertical:'middle',wrapText:true};return c}
+function blok(ws,row,judul,mm){
+  ws.getCell(row,2).value=judul;ws.getCell(row,2).font={bold:true,size:12};
+  const h=row+1;[['B','NO'],['C','CORAK'],['D',H_NEW],['E',H_OLD]].forEach(([k,t])=>sel(ws,k+h,t,{bold:true,fill:'FFD9E1F2',ctr:1}));
+  let r=h+1;const awal=r;let i=1;
+  for(const [c,v] of urut(mm||new Map())){
+    sel(ws,'B'+r,i++,{ctr:1});sel(ws,'C'+r,/^\d+$/.test(c)?+c:c,{ctr:1});
+    sel(ws,'D'+r,v[0]||null,{num:1});sel(ws,'E'+r,v[1]||null,{num:1});r++}
+  const akhir=Math.max(r-1,awal);
+  sel(ws,'B'+r);sel(ws,'C'+r,'TOTAL',{bold:true,fill:'FFFFF2CC',ctr:1});
+  for(const k of ['D','E'])sel(ws,k+r,r>awal?{formula:`SUM(${k}${awal}:${k}${akhir})`}:0,{bold:true,fill:'FFFFF2CC',num:1});
+  return [r,r+3];
+}
+function judulSheet(ws,t){ws.getCell('B2').value=t;ws.getCell('B2').font={bold:true,size:14};
+  [3,6,28,24,28].forEach((w,i)=>ws.getColumn(i+1).width=w)}
+
+async function buatExcel(per,tgl){
+  const wb=new ExcelJS.Workbook(),tt=`${pad(tgl.getDate())}-${pad(tgl.getMonth()+1)}-${tgl.getFullYear()}`;
+  const ref=[],pakai=new Set(),jdl={};
+  const res=wb.addWorksheet('RESUME');
+  const tambah=(nama,judul,bloks)=>{
+    const ws=wb.addWorksheet(nama);judulSheet(ws,`${judul}  ${tt}`);let row=4;
+    for(const [jp,j] of bloks){pakai.add(jp);const [tr,nx]=blok(ws,row,j,per.get(jp));row=nx;ref.push([jp,nama,tr]);jdl[jp]=j.replace(/"/g,'').replace(/  /g,' ')}
+  };
+  LAYOUT.forEach(([n,j,b])=>tambah(n,j,b));
+  const sisa=[...per.keys()].filter(k=>!pakai.has(k)).sort();   // jenis proses baru -> jangan sampai hilang
+  if(sisa.length)tambah('LAINNYA','DATA DURASI KAIN LAINNYA',sisa.map(k=>[k,k]));
+  [3,6,34,24,28].forEach((w,i)=>res.getColumn(i+1).width=w);
+  res.getCell('B1').value=`DATA DURASI KAIN LJK  ${pad(tgl.getDate())} ${BULAN[tgl.getMonth()]} ${tgl.getFullYear()}`;res.getCell('B1').font={bold:true,size:14};
+  res.getCell('B2').value='RESUME (YARD)';res.getCell('B2').font={bold:true,size:12};
+  [['B','NO'],['C','JENIS KAIN'],['D',H_NEW],['E',H_OLD]].forEach(([k,t])=>sel(res,k+'4',t,{bold:true,fill:'FFD9E1F2',ctr:1}));
+  let r=5;ref.forEach(([jp,sh,tr],i)=>{
+    sel(res,'B'+r,i+1,{ctr:1});sel(res,'C'+r,jdl[jp]);
+    sel(res,'D'+r,{formula:`'${sh}'!D${tr}`},{num:1});sel(res,'E'+r,{formula:`'${sh}'!E${tr}`},{num:1});r++});
+  sel(res,'B'+r);sel(res,'C'+r,'GRAND TOTAL',{bold:true,fill:'FFFFF2CC',ctr:1});
+  sel(res,'D'+r,{formula:`SUM(D5:D${r-1})`},{bold:true,fill:'FFFFF2CC',num:1});
+  sel(res,'E'+r,{formula:`SUM(E5:E${r-1})`},{bold:true,fill:'FFFFF2CC',num:1});
+  sel(res,'C'+(r+2),'TOTAL SEMUA',{bold:true,ctr:1});sel(res,'D'+(r+2),{formula:`D${r}+E${r}`},{bold:true,num:1});
+  return {buf:await wb.xlsx.writeBuffer(),nama:`DATA_DURASI_KAIN_LJK_${tt}.xlsx`};
+}
+
+// ---------- UI ----------
+$('#file').onchange=e=>muatFile(e.target.files[0]);
+$('#tgl').onchange=proses;
+const dz=$('#drop');
+['dragenter','dragover'].forEach(v=>dz.addEventListener(v,e=>{e.preventDefault();dz.classList.add('on')}));
+['dragleave','drop'].forEach(v=>dz.addEventListener(v,e=>{e.preventDefault();dz.classList.remove('on')}));
+dz.addEventListener('drop',e=>muatFile(e.dataTransfer.files[0]));
+$('#go').onclick=async()=>{
+  const [y,m,d]=$('#tgl').value.split('-').map(Number);
+  const {buf,nama}=await buatExcel(AGG,new Date(y,m-1,d));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  a.download=nama;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('#ver').textContent=VERSI_APP;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+$('#upd').onclick=async e=>{e.preventDefault();
+  try{for(const n of await caches.keys())if(n.startsWith('durasi-'))await caches.delete(n);const r=await navigator.serviceWorker.getRegistration();if(r)await r.unregister()}catch(x){}
+  location.reload()};
+</script>
+</body>
+</html>
