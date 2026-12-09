@@ -74,7 +74,7 @@ footer a{color:#aab4ff}
 <script src="lib/xlsx.full.min.js"></script>
 <script src="lib/exceljs.min.js"></script>
 <script>
-const VERSI_APP='9 Des 2026';
+const VERSI_APP='9 Des 2026 (3)';
 const H_NEW='1 SD 2 TAHUN (YARD)',H_OLD='LEBIH DARI 2 TAHUN (YARD)';
 const BULAN=['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'];
 // Susunan sheet mengikuti file DATA DURASI KAIN LJK: [sheet, judul, [[jenis proses di Stock Detail, judul blok]...]]
@@ -89,8 +89,10 @@ const LAYOUT=[
 const $=s=>document.querySelector(s);
 const pad=n=>String(n).padStart(2,'0');
 const fmt=n=>Math.round(n).toLocaleString('id-ID');
+const r2=v=>{v=Math.round((v+Number.EPSILON)*100)/100;return v||null};
 const ymd=(y,m,d)=>y*10000+m*100+d;               // angka pembanding tanggal
-let ROWS=null,NAMA='',AGG=null;
+const M_PER_YARD=0.9144;   // 1 yard = 0.9144 meter -> yard = meter / 0.9144
+let ROWS=null,NAMA='',AGG=null,INFO=null;
 
 function tglDariNama(n){const m=/(\d{2})-(\d{2})-(\d{4})/.exec(n||'');if(!m)return null;
   const d=new Date(+m[3],+m[2]-1,+m[1]);return d.getMonth()===+m[2]-1?d:null}
@@ -103,18 +105,28 @@ function batas2Tahun(d){          // tanggal laporan dikurangi 2 tahun (29 Feb -
   const y=d.getFullYear()-2,m=d.getMonth()+1;let dd=d.getDate();
   const maks=new Date(y,m,0).getDate();if(dd>maks)dd=maks;return ymd(y,m,dd)}
 
+function satuan(v){
+  const u=String(v??'YARD').trim().toUpperCase().replace(/\./g,'');
+  if(['YARD','YD','YDS','YRD',''].includes(u))return 'Y';
+  if(['M','MTR','MTRS','METER','METRE','METERS'].includes(u))return 'M';
+  if(['KG','KGS','KILO','KILOGRAM'].includes(u))return 'K';
+  return u;}
 function hitung(rows,tgl){
-  const b=batas2Tahun(tgl),per=new Map();
+  const b=batas2Tahun(tgl),per=new Map(),kg=new Map(),info={meterBaris:0,meterQty:0,kgBaris:0,asing:new Set()};
   for(const r of rows){
     const t=parseTgl(r['Trans. Date']);if(t==null)throw new Error('Trans. Date tidak terbaca: '+r['Trans. Date']);
     const jp=String(r['Jenis Proses']).trim();
     const mat=String(r['Material']).trim().replace(/\.0$/,'');
-    const q=Number(r['Qty'])||0;
+    let q=Number(r['Qty'])||0;const u=satuan(r['Bun']),i=t<b?1:0;
+    if(u==='K'){info.kgBaris++;if(!kg.has(jp))kg.set(jp,[0,0]);kg.get(jp)[i]+=q;continue}   // KG tidak dicampur ke yard
+    if(u==='M'){info.meterBaris++;info.meterQty+=q;q=q/M_PER_YARD}                          // meter -> yard
+    else if(u!=='Y'){info.asing.add(u);continue}
     if(!per.has(jp))per.set(jp,new Map());
     const mm=per.get(jp);if(!mm.has(mat))mm.set(mat,[0,0]);
-    mm.get(mat)[t<b?1:0]+=q;
+    mm.get(mat)[i]+=q;
   }
-  return per;
+  if(info.asing.size)throw new Error('Satuan tidak dikenal di kolom Bun: '+[...info.asing].join(', ')+' (hanya YARD, METER/M, KG)');
+  return {per,kg,info};
 }
 const urut=m=>[...m.entries()].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);   // urutan teks, sama seperti file contoh
 
@@ -141,11 +153,15 @@ function tampil(per){
 }
 
 function proses(){
-  if(!ROWS)return;const msg=$('#msg');msg.classList.add('hide');
+  if(!ROWS)return;const msg=$('#msg');msg.classList.add('hide');msg.classList.remove('ok');
   try{
     const [y,m,d]=$('#tgl').value.split('-').map(Number);
-    AGG=hitung(ROWS,new Date(y,m-1,d));tampil(AGG);$('#go').disabled=false;
-  }catch(e){AGG=null;$('#go').disabled=true;msg.textContent='Gagal memproses: '+e.message;msg.classList.remove('hide')}
+    AGG=hitung(ROWS,new Date(y,m-1,d));tampil(AGG.per);$('#go').disabled=false;
+    const i=AGG.info,n=[];
+    if(i.meterBaris)n.push(`${fmt(i.meterBaris)} baris satuan METER (${fmt(i.meterQty)} m) dikonversi ke yard (÷ 0,9144 = ${fmt(i.meterQty/M_PER_YARD)} yard)`);
+    if(i.kgBaris)n.push(`${fmt(i.kgBaris)} baris satuan KG tidak dihitung sebagai yard, dicatat di kolom KG RESUME 2`);
+    if(n.length){msg.textContent=n.join('. ');msg.classList.remove('hide');msg.classList.add('ok')}else msg.classList.remove('ok');
+  }catch(e){AGG=null;$('#go').disabled=true;msg.classList.remove('ok');msg.textContent='Gagal memproses: '+e.message;msg.classList.remove('hide')}
 }
 
 async function muatFile(f){
@@ -162,16 +178,18 @@ async function muatFile(f){
 // ---------- tulis Excel ----------
 const TIPIS={style:'thin',color:{argb:'FF000000'}},GARIS={top:TIPIS,left:TIPIS,bottom:TIPIS,right:TIPIS};
 const FILL=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
-function sel(ws,ref,val,o={}){const c=ws.getCell(ref);if(val!==undefined&&val!==null)c.value=val;
+function sel(ws,ref,val,o={}){const c=ws.getCell(ref);
+  if(o.num&&(val===undefined||val===null)){val='-';o={...o,ctr:1}}   // sel angka yang kosong diisi '-'
+  if(val!==undefined&&val!==null)c.value=val;
   c.font={name:'Calibri',size:11,bold:!!o.bold};c.border=GARIS;if(o.fill)c.fill=FILL(o.fill);
-  if(o.num)c.numFmt='#,##0';if(o.ctr)c.alignment={horizontal:'center',vertical:'middle',wrapText:true};return c}
+  if(o.num)c.numFmt='#,##0;-#,##0;"-"';if(o.ctr)c.alignment={horizontal:'center',vertical:'middle',wrapText:true};return c}
 function blok(ws,row,judul,mm){
   ws.getCell(row,2).value=judul;ws.getCell(row,2).font={bold:true,size:12};
   const h=row+1;[['B','NO'],['C','CORAK'],['D',H_NEW],['E',H_OLD]].forEach(([k,t])=>sel(ws,k+h,t,{bold:true,fill:'FFD9E1F2',ctr:1}));
   let r=h+1;const awal=r;let i=1;
   for(const [c,v] of urut(mm||new Map())){
     sel(ws,'B'+r,i++,{ctr:1});sel(ws,'C'+r,/^\d+$/.test(c)?+c:c,{ctr:1});
-    sel(ws,'D'+r,v[0]||null,{num:1});sel(ws,'E'+r,v[1]||null,{num:1});r++}
+    sel(ws,'D'+r,r2(v[0]),{num:1});sel(ws,'E'+r,r2(v[1]),{num:1});r++}
   const akhir=Math.max(r-1,awal);
   sel(ws,'B'+r);sel(ws,'C'+r,'TOTAL',{bold:true,fill:'FFFFF2CC',ctr:1});
   for(const k of ['D','E'])sel(ws,k+r,r>awal?{formula:`SUM(${k}${awal}:${k}${akhir})`}:0,{bold:true,fill:'FFFFF2CC',num:1});
@@ -180,28 +198,88 @@ function blok(ws,row,judul,mm){
 function judulSheet(ws,t){ws.getCell('B2').value=t;ws.getCell('B2').font={bold:true,size:14};
   [3,6,28,24,28].forEach((w,i)=>ws.getColumn(i+1).width=w)}
 
-async function buatExcel(per,tgl){
+const RES1=[   // [judul bagian, header kolom 2, jumlah baris kosong minimum, [[jenis proses, nama tampil]...]]
+ ['SUITING','JENIS KAIN',3,[['P/D SUITING FRESH','P/D SUITING FRESH'],['P/D SUITING STOCK','P/D SUITING STOCK'],['BS SUITING','BS  SUITING']]],
+ ['STOCK ZB','JENIS KAIN',5,[['ZB STOCK 58','ZB STOCK 58"']]],
+ ['BS ZB','JENIS KAIN',5,[['BS ZB 58','BS ZB 58"']]],
+ ['PD','JENIS KAIN',4,[['P/D LADIES 58 FRESH','P/D LADIES 58" FRESH'],['P/D LADIES 58 STOCK','PD LADIES STOCK 58"'],['BS LADIES 58','BS LADIES 58"']]],
+ ['S/P 58 STOCK','CORAK',1,[['S/P 58 STOCK','S/P 58 STOCK']]],
+ ['ZIBDA','JENIS KAIN',3,[['ZIBDA FRESH','ZIBDA FRESH'],['ZIBDA STOCK','ZIBDA STOCK'],['BS ZIBDA','BS ZIBDA']]],
+ ['ZB SUITING','JENIS KAIN',3,[['ZB SUITING FRESH','ZB SUITING FRESH'],['ZB SUITING STOCK','ZB SUITING STOCK'],['BS ZB SUITING','BS ZB SUITING']]]
+];
+const RES2=[['P/D SUITING FRESH','P/D SUITING FRESH'],['P/D SUITING STOCK','P/D SUITING STOCK'],['BS SUITING','BS  SUITING'],['ZB SUITING FRESH','ZB SUITING FRESH'],['ZB SUITING STOCK','ZB SUITING STOCK (YARD)'],['BS ZB SUITING','BS ZB SUITING'],['ZB STOCK 58','ZB STOCK 58"'],['BS ZB 58','BS ZB 58"'],['P/D LADIES 58 FRESH','P/D LADIES 58" FRESH'],['P/D LADIES 58 STOCK','P/D LADIES 58" STOCK'],['BS LADIES 58','BS LADIES 58'],['ZIBDA FRESH','ZIBDA FRESH'],['ZIBDA STOCK','ZIBDA STOCK'],['BS ZIBDA','BS ZIBDA']];
+
+async function buatExcel(hasil,tgl){
+  const {per,kg}=hasil;
   const wb=new ExcelJS.Workbook(),tt=`${pad(tgl.getDate())}-${pad(tgl.getMonth()+1)}-${tgl.getFullYear()}`;
-  const ref=[],pakai=new Set(),jdl={};
-  const res=wb.addWorksheet('RESUME');
+  const ref=new Map(),pakai=new Set();
   const tambah=(nama,judul,bloks)=>{
     const ws=wb.addWorksheet(nama);judulSheet(ws,`${judul}  ${tt}`);let row=4;
-    for(const [jp,j] of bloks){pakai.add(jp);const [tr,nx]=blok(ws,row,j,per.get(jp));row=nx;ref.push([jp,nama,tr]);jdl[jp]=j.replace(/"/g,'').replace(/  /g,' ')}
+    for(const [jp,j] of bloks){pakai.add(jp);const [tr,nx]=blok(ws,row,j,per.get(jp));row=nx;ref.set(jp,[nama,tr])}
   };
   LAYOUT.forEach(([n,j,b])=>tambah(n,j,b));
-  const sisa=[...per.keys()].filter(k=>!pakai.has(k)).sort();   // jenis proses baru -> jangan sampai hilang
+  const semua=new Set([...per.keys(),...kg.keys()]);
+  const sisa=[...per.keys()].filter(k=>!pakai.has(k)&&k!=='S/P 58 STOCK').sort();   // jenis proses baru -> jangan sampai hilang
   if(sisa.length)tambah('LAINNYA','DATA DURASI KAIN LAINNYA',sisa.map(k=>[k,k]));
-  [3,6,34,24,28].forEach((w,i)=>res.getColumn(i+1).width=w);
-  res.getCell('B1').value=`DATA DURASI KAIN LJK  ${pad(tgl.getDate())} ${BULAN[tgl.getMonth()]} ${tgl.getFullYear()}`;res.getCell('B1').font={bold:true,size:14};
-  res.getCell('B2').value='RESUME (YARD)';res.getCell('B2').font={bold:true,size:12};
-  [['B','NO'],['C','JENIS KAIN'],['D',H_NEW],['E',H_OLD]].forEach(([k,t])=>sel(res,k+'4',t,{bold:true,fill:'FFD9E1F2',ctr:1}));
-  let r=5;ref.forEach(([jp,sh,tr],i)=>{
-    sel(res,'B'+r,i+1,{ctr:1});sel(res,'C'+r,jdl[jp]);
-    sel(res,'D'+r,{formula:`'${sh}'!D${tr}`},{num:1});sel(res,'E'+r,{formula:`'${sh}'!E${tr}`},{num:1});r++});
-  sel(res,'B'+r);sel(res,'C'+r,'GRAND TOTAL',{bold:true,fill:'FFFFF2CC',ctr:1});
-  sel(res,'D'+r,{formula:`SUM(D5:D${r-1})`},{bold:true,fill:'FFFFF2CC',num:1});
-  sel(res,'E'+r,{formula:`SUM(E5:E${r-1})`},{bold:true,fill:'FFFFF2CC',num:1});
-  sel(res,'C'+(r+2),'TOTAL SEMUA',{bold:true,ctr:1});sel(res,'D'+(r+2),{formula:`D${r}+E${r}`},{bold:true,num:1});
+  const tglTeks=`${pad(tgl.getDate())} ${BULAN[tgl.getMonth()]} ${tgl.getFullYear()}`;
+  const nilaiRef=(jp,k)=>{const x=ref.get(jp);return x?{formula:`'${x[0]}'!${k}${x[1]}`}:null};
+  const nilaiPer=(jp,i)=>{const v=per.get(jp);return v?r2([...v.values()].reduce((a,c)=>a+c[i],0)):null}; // untuk jenis proses tanpa sheet (S/P)
+  const kepala=(ws,r,kol,t)=>kol.forEach(([k,x])=>sel(ws,k+r,x,{bold:true,fill:'FFD9E1F2',ctr:1}));
+
+  // ===== RESUME 1 =====
+  const r1=wb.addWorksheet('RESUME 1');[3,6,34,24,28].forEach((w,i)=>r1.getColumn(i+1).width=w);
+  r1.getCell('B1').value=`DATA DURASI KAIN LJK    ${tglTeks}`;r1.getCell('B1').font={bold:true,size:14};
+  r1.getCell('B2').value='RESUME 1';r1.getCell('B2').font={bold:true,size:12};
+  let r=4;const subs=[],seksi=RES1.map(x=>x.slice());
+  if(sisa.length)seksi.push(['LAINNYA','JENIS KAIN',sisa.length,sisa.map(k=>[k,k])]);
+  for(const [jdl,h2,slot,items] of seksi){
+    r1.getCell('B'+r).value=jdl;r1.getCell('B'+r).font={bold:true,size:12};r++;
+    kepala(r1,r,[['B','NO'],['C',h2],['D',H_NEW],['E',H_OLD]]);r++;
+    const awal=r,n=Math.max(slot,items.length);
+    for(let i=0;i<n;i++,r++){
+      sel(r1,'B'+r,i+1,{ctr:1});const it=items[i];
+      if(!it){sel(r1,'C'+r,'-',{ctr:1});sel(r1,'D'+r,null,{num:1});sel(r1,'E'+r,null,{num:1});continue}
+      sel(r1,'C'+r,it[1]);
+      const sp=!ref.has(it[0]);
+      sel(r1,'D'+r,sp?nilaiPer(it[0],0):nilaiRef(it[0],'D'),{num:1});
+      sel(r1,'E'+r,sp?nilaiPer(it[0],1):nilaiRef(it[0],'E'),{num:1});
+    }
+    sel(r1,'B'+r);sel(r1,'C'+r,'SUB TOTAL',{bold:true,fill:'FFFFF2CC',ctr:1});
+    sel(r1,'D'+r,{formula:`SUM(D${awal}:D${r-1})`},{bold:true,fill:'FFFFF2CC',num:1});
+    sel(r1,'E'+r,{formula:`SUM(E${awal}:E${r-1})`},{bold:true,fill:'FFFFF2CC',num:1});
+    subs.push(r);r++;
+    sel(r1,'B'+r);sel(r1,'C'+r,'TOTAL',{bold:true,ctr:1});sel(r1,'D'+r,{formula:`D${r-1}+E${r-1}`},{bold:true,num:1});sel(r1,'E'+r);
+    r+=2;
+  }
+  r1.getCell('B'+r).value='RESUME SEMUA CORAK';r1.getCell('B'+r).font={bold:true,size:12};r++;
+  kepala(r1,r,[['B','NO'],['C','SATUAN'],['D',H_NEW],['E',H_OLD]]);r++;
+  const ry=r;sel(r1,'B'+r,1,{ctr:1});sel(r1,'C'+r,'YARD',{ctr:1});
+  sel(r1,'D'+r,{formula:subs.map(x=>'D'+x).join('+')},{num:1});sel(r1,'E'+r,{formula:subs.map(x=>'E'+x).join('+')},{num:1});r++;
+  const kgT=i=>r2([...kg.values()].reduce((a,c)=>a+c[i],0));
+  sel(r1,'B'+r,2,{ctr:1});sel(r1,'C'+r,'KG',{ctr:1});sel(r1,'D'+r,kgT(0),{num:1});sel(r1,'E'+r,kgT(1),{num:1});r+=2;
+  sel(r1,'C'+r,'TOTAL (YARD)',{bold:true,ctr:1});sel(r1,'D'+r,{formula:`D${ry}+E${ry}`},{bold:true,num:1});
+
+  // ===== RESUME 2 =====
+  const r2s=wb.addWorksheet('RESUME 2');[3,6,30,14,14,14,14,14,14].forEach((w,i)=>r2s.getColumn(i+1).width=w);
+  r2s.getCell('B1').value=`DATA DURASI KAIN LJK  ${tglTeks}`;r2s.getCell('B1').font={bold:true,size:14};
+  r2s.getCell('B2').value='RESUME  2';r2s.getCell('B2').font={bold:true,size:12};
+  ['B','C'].forEach(k=>{sel(r2s,k+'3',k==='B'?'NO':'JENIS KAIN',{bold:true,fill:'FFD9E1F2',ctr:1});sel(r2s,k+'4',null,{fill:'FFD9E1F2'})});
+  sel(r2s,'D3','1 SD 2 TAHUN',{bold:true,fill:'FFD9E1F2',ctr:1});sel(r2s,'E3',null,{fill:'FFD9E1F2'});sel(r2s,'F3',null,{fill:'FFD9E1F2'});
+  sel(r2s,'G3','DIATAS 2 TAHUN',{bold:true,fill:'FFD9E1F2',ctr:1});sel(r2s,'H3',null,{fill:'FFD9E1F2'});sel(r2s,'I3',null,{fill:'FFD9E1F2'});
+  r2s.mergeCells('D3:F3');r2s.mergeCells('G3:I3');
+  ['D','E','F','G','H','I'].forEach((k,i)=>sel(r2s,k+'4',['YARD','METER','KG'][i%3],{bold:true,fill:'FFD9E1F2',ctr:1}));
+  const baris=RES2.slice();for(const k of sisa)baris.push([k,k]);
+  for(const k of kg.keys())if(!baris.some(x=>x[0]===k))baris.push([k,k+' (KG)']);
+  let q=5;
+  baris.forEach(([jp,nama],i)=>{
+    sel(r2s,'B'+q,i+1,{ctr:1});sel(r2s,'C'+q,nama);
+    const y=ref.has(jp),kv=kg.get(jp);
+    sel(r2s,'D'+q,y?nilaiRef(jp,'D'):(per.has(jp)?nilaiPer(jp,0):null),{num:1});sel(r2s,'E'+q,'-',{ctr:1});sel(r2s,'F'+q,kv&&r2(kv[0])?r2(kv[0]):'-',{num:1,ctr:!(kv&&r2(kv[0]))});
+    sel(r2s,'G'+q,y?nilaiRef(jp,'E'):(per.has(jp)?nilaiPer(jp,1):null),{num:1});sel(r2s,'H'+q,'-',{ctr:1});sel(r2s,'I'+q,kv&&r2(kv[1])?r2(kv[1]):'-',{num:1,ctr:!(kv&&r2(kv[1]))});
+    q++});
+  sel(r2s,'B'+q);sel(r2s,'C'+q,'GRAND TOTAL',{bold:true,fill:'FFFFF2CC',ctr:1});
+  ['D','E','F','G','H','I'].forEach(k=>sel(r2s,k+q,{formula:`SUM(${k}5:${k}${q-1})`},{bold:true,fill:'FFFFF2CC',num:1}));
+  q+=2;sel(r2s,'C'+q,'TOTAL (YARD)',{bold:true,ctr:1});sel(r2s,'D'+q,{formula:`D${q-2}+G${q-2}`},{bold:true,num:1});
   return {buf:await wb.xlsx.writeBuffer(),nama:`DATA_DURASI_KAIN_LJK_${tt}.xlsx`};
 }
 

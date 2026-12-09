@@ -1,6 +1,6 @@
 // Service worker Durasi Kain. Hanya menangani file milik aplikasi ini (aman satu alamat dengan aplikasi lain).
 // Halaman diambil dari internet dulu, lalu memakai simpanan bila offline atau lebih dari 4 detik tanpa jawaban.
-const VERSI='durasi-v1';
+const VERSI='durasi-v3';
 const FILE=['','index.html','manifest.webmanifest','icon-192.png','icon-512.png','lib/xlsx.full.min.js','lib/exceljs.min.js'];
 const BASE=new URL('./',self.location).pathname;
 const MILIK=new Set(FILE.map(f=>BASE+f));
